@@ -1,6 +1,6 @@
 # 批改邦「教室远程喊话」→ ClassIsland 主界面文本组件
 
-老师用批改邦发教室远程喊话时，教室机的 ClassIsland 主界面组件行里会多出一段文字：**「⚠ 王老师：请各班班长现在到广播室领跳绳」**，黄底卡片样式，停留老师设定的时长后自动收回成浅灰的「无通知」。
+老师用批改邦发教室远程喊话时，教室机的 ClassIsland 主界面组件行里会多出一段文字，如：**「⚠ 王老师：请各班班长现在到广播室领跳绳」**，黄底卡片样式，停留老师设定的时长后自动收回成浅灰的「无通知」。
 
 整件事由两部分组成：
 
@@ -17,15 +17,6 @@
    → POST http://127.0.0.1:52100/shout
    → 插件收到 → 主界面插入「王老师：喊话正文」→ 到时自动隐藏
 ```
-
-## 为什么必须钩住页面里的 WebSocket
-
-这是整件事最容易踩空的一环，实测结论：
-
-- 早期做法是接管主进程的 `ipcMain.handle("shout-popup:show")`，以为喊话会走这条 IPC。用 CDP 手工调用时确实能转发成功，**但真实喊话从来不调它**——抓包显示真实喊话是服务器通过 WebSocket 推一条 `announcement` 帧（内容 `{"type":"remote_shout_v2","text":"…","displayDurationMs":30000,...}`），业务页自己就用页面内全屏 + TTS 播报了，压根不碰 `desktopApp.shoutPopup.show`，所以 IPC 补丁永远等不到消息。
-- 因此补丁点必须下沉到页面主世界的 `window.WebSocket`：在构造器上挂钩，任何喊话帧进来都先被我们看一遍再交给页面。
-- 注入方式：主进程在 `app.whenReady()` 里生成 `<userData>\pgb-ws-hook.js`，用 `session.setPreloads()` 附加成第二个 preload；该 preload 只用 `require('electron').webFrame.executeJavaScript()` 在**页面脚本之前**执行钩子代码。窗口是 `sandbox: true`，但 `webFrame` 在沙箱 preload 里可用，这就绕开了"沙箱没有 node 模块"和"CSP 挡注入"两个坑。
-
 ## 安装
 
 1. **装插件**：ClassIsland → 设置 → 插件 → 从本地安装 → 选 `PigaibangShout.cipx`，重启 ClassIsland。启动后约半分钟插件就位，主界面会自动插入喊话组件（平时隐藏、不占位）。
