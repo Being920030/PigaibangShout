@@ -1,0 +1,413 @@
+using System;
+using System.Linq;
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using ClassIsland.Core.Abstractions.Controls;
+using ClassIsland.Core.Attributes;
+using ClassIsland.Core.Controls;
+using ClassIsland.Core.Icons;
+using PigaibangShout.Models;
+using PigaibangShout.Services;
+
+namespace PigaibangShout.Controls;
+
+/// <summary>
+/// 主界面上的「喊话文本」组件：空闲时显示「无通知」，批改邦来喊话时换成黄色警示卡片显示正文，
+/// 停留一段时间后自动恢复成空闲态。
+/// </summary>
+[ComponentInfo(
+    ShoutComponentIds.ComponentId,
+    "批改邦喊话",
+    "\ue7f4",
+    "显示批改邦「教室远程喊话」的内容。空闲时显示「无通知」，有喊话时以黄色警示样式显示正文，停留一段时间后恢复。")]
+public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextComponentRef
+{
+    private static readonly IBrush ActiveBackground = new SolidColorBrush(Color.Parse("#FFFFE79A"));
+    private static readonly IBrush ActiveForeground = new SolidColorBrush(Color.Parse("#FF1F1F1F"));
+    private static readonly IBrush AlertForeground = new SolidColorBrush(Color.Parse("#FF7A5A00"));
+    private static readonly IBrush IdleForeground = new SolidColorBrush(Color.Parse("#FF9AA0A6"));
+    private static readonly IBrush FlashRed = new SolidColorBrush(Color.Parse("#FFE53935"));
+
+    private readonly IconText _alertIcon;
+    private readonly TextBlock _badge;
+    private readonly TextBlock _message;
+    private readonly StackPanel _content;
+    private readonly Border _container;
+    private readonly DispatcherTimer _timer;
+    private readonly DispatcherTimer _classWatch;
+    private readonly DispatcherTimer _flashTimer;
+    private bool _showing;
+    private bool _flashPhase;
+    private DateTime _flashUntil;
+    private bool _holdThroughBreak;
+    private DateTime _holdDeadline;
+
+    public ShoutTextComponent()
+    {
+        // 直接用 ClassIsland 自带的 Fluent 图标（三角感叹号）
+        _alertIcon = new IconText
+        {
+            Glyph = FluentIcons.WarningFilled,
+            FontSize = 17,
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = AlertForeground,
+            IsVisible = false
+        };
+
+        _badge = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 16,
+            Opacity = 0.85,
+            Margin = new Thickness(0, 0, 10, 0),
+            IsVisible = false
+        };
+
+        _message = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 22,
+            FontWeight = FontWeight.SemiBold,
+            MaxWidth = 820,
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        _content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _content.Children.Add(_alertIcon);
+        _content.Children.Add(_badge);
+        _content.Children.Add(_message);
+
+        _container = new Border
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            CornerRadius = new CornerRadius(8),
+            Child = _content
+        };
+
+        Content = _container;
+
+        _timer = new DispatcherTimer();
+        _timer.Tick += (_, _) =>
+        {
+            _timer.Stop();
+            HideShout();
+        };
+
+        // 刚出现时红色闪烁
+        _flashTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        _flashTimer.Tick += (_, _) =>
+        {
+            if (DateTime.Now >= _flashUntil)
+            {
+                StopFlash();
+                return;
+            }
+
+            _flashPhase = !_flashPhase;
+            ApplyFlashPhase();
+        };
+
+        // 上课后把还挂在主界面上的通知清掉
+        _classWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _classWatch.Tick += (_, _) =>
+        {
+            if (!_showing)
+            {
+                return;
+            }
+
+            if (_holdThroughBreak)
+            {
+                if (ClassStateProbe.IsOnClass() || DateTime.Now >= _holdDeadline)
+                {
+                    PluginLog.Write("下课期间的喊话已到上课（或到保持上限），收起通知");
+                    HideShout();
+                }
+                return;
+            }
+
+            if (PluginSettings.Current.ClearOnClass && ClassStateProbe.IsOnClass())
+            {
+                PluginLog.Write("已进入上课状态，按设置清除喊话通知");
+                HideShout();
+            }
+        };
+
+        ApplyIdle();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        ShoutTextBus.ShoutUpdated += OnShoutUpdated;
+        _classWatch.Start();
+        PluginLog.Write("喊话文本组件已挂到主界面");
+
+        if (ShoutTextBus.TryGetActive(out var message, out var sender, out var remaining))
+        {
+            ShowShout(message, sender, remaining);
+        }
+        else
+        {
+            ApplyIdle();
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        ShoutTextBus.ShoutUpdated -= OnShoutUpdated;
+        _timer.Stop();
+        _classWatch.Stop();
+    }
+
+    private void OnShoutUpdated(string message, string sender, TimeSpan duration)
+    {
+        Dispatcher.UIThread.Post(() => ShowShout(message, sender, duration));
+    }
+
+    public void ShowShout(string message, string sender, TimeSpan duration)
+    {
+        try
+        {
+            if (PluginSettings.Current.ClearOnClass && ClassStateProbe.IsOnClass())
+            {
+                PluginLog.Write("当前在上课，按设置不显示这条喊话");
+                ApplyIdle();
+                return;
+            }
+
+            var options = PluginSettings.Current;
+            var showSender = options.ShowSender;
+            var fontSize = options.FontSize;
+
+            _container.IsVisible = true;
+            _container.Background = ActiveBackground;
+            _container.Padding = new Thickness(10, 2, 12, 2);
+            _alertIcon.IsVisible = true;
+
+            _message.Text = message;
+            _message.FontSize = fontSize > 0 ? fontSize : 22;
+            _message.FontWeight = FontWeight.SemiBold;
+            _message.Foreground = ActiveForeground;
+
+            if (showSender && !string.IsNullOrWhiteSpace(sender))
+            {
+                _badge.Text = $"{sender}：";
+                _badge.IsVisible = true;
+            }
+            else
+            {
+                _badge.IsVisible = false;
+            }
+
+            _showing = true;
+            _timer.Stop();
+
+            // 下课期间收到的喊话：不按秒数倒计时，一直挂到上课。
+            _holdThroughBreak = options.HoldThroughBreak && ClassStateProbe.IsBreaking();
+            if (_holdThroughBreak)
+            {
+                _timer.Stop();
+                _holdDeadline = DateTime.Now.AddMinutes(30);
+                PluginLog.Write("当前是下课时间，这条喊话会一直显示到上课");
+            }
+            else
+            {
+                var stay = duration;
+                if (options.AlwaysUseOwnDuration || stay <= TimeSpan.Zero)
+                {
+                    var seconds = options.DefaultDurationSeconds;
+                    stay = TimeSpan.FromSeconds(seconds > 0 ? seconds : 30);
+                }
+
+                _holdDeadline = DateTime.MaxValue;
+                _timer.Interval = stay;
+                _timer.Start();
+            }
+
+            if (options.FlashOnStart)
+            {
+                StartFlash(options.FlashSeconds);
+            }
+            else
+            {
+                StopFlash();
+            }
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Write("喊话文本显示失败：" + ex.Message);
+        }
+    }
+
+    public void HideShout()
+    {
+        try
+        {
+            _showing = false;
+            _holdThroughBreak = false;
+            _timer.Stop();
+            StopFlash();
+            _badge.Text = "";
+            _badge.IsVisible = false;
+            ApplyIdle();
+        }
+        catch
+        {
+            // 忽略
+        }
+    }
+
+    /// <summary>开头若干秒让文字在红色和正常色之间闪。</summary>
+    private void StartFlash(int seconds)
+    {
+        _flashTimer.Stop();
+        _flashPhase = false;
+        ApplyFlashPhase();
+
+        if (seconds <= 0)
+        {
+            return;
+        }
+
+        _flashUntil = DateTime.Now.AddSeconds(seconds);
+        _flashTimer.Start();
+    }
+
+    private void StopFlash()
+    {
+        if (_flashTimer.IsEnabled)
+        {
+            _flashTimer.Stop();
+        }
+
+        _flashPhase = false;
+        _message.Foreground = ActiveForeground;
+        _badge.Foreground = ActiveForeground;
+        _alertIcon.Foreground = AlertForeground;
+    }
+
+    private void ApplyFlashPhase()
+    {
+        if (!_showing)
+        {
+            return;
+        }
+
+        if (_flashPhase)
+        {
+            _message.Foreground = FlashRed;
+            _badge.Foreground = FlashRed;
+            _alertIcon.Foreground = FlashRed;
+        }
+        else
+        {
+            _message.Foreground = ActiveForeground;
+            _badge.Foreground = ActiveForeground;
+            _alertIcon.Foreground = AlertForeground;
+        }
+    }
+
+    /// <summary>空闲态：没有感叹号、没有黄底，只留一行浅灰的「无通知」。</summary>
+    private void ApplyIdle()
+    {
+        _showing = false;
+        _holdThroughBreak = false;
+        if (_flashTimer.IsEnabled)
+        {
+            _flashTimer.Stop();
+        }
+
+        _alertIcon.IsVisible = false;
+        _alertIcon.Foreground = AlertForeground;
+        _badge.IsVisible = false;
+        _badge.Foreground = ActiveForeground;
+        _message.Text = "无通知";
+        _message.FontSize = 16;
+        _message.FontWeight = FontWeight.Normal;
+        _message.Foreground = IdleForeground;
+        _container.Background = Brushes.Transparent;
+        _container.Padding = new Thickness(0);
+        _container.IsVisible = !PluginSettings.Current.HideWhenIdle;
+    }
+}
+
+/// <summary>组件标识。</summary>
+public static class ShoutComponentIds
+{
+    public const string ComponentId = "5B1E7C40-2A93-4D88-9F16-7C3A5E9B24D1";
+}
+
+/// <summary>
+/// 用反射问 ClassIsland「现在是不是在上课」，避免和主程序的版本强绑定。
+/// 对应 <c>ILessonsService.CurrentState == TimeState.OnClass</c>。
+/// </summary>
+internal static class ClassStateProbe
+{
+    private static readonly Lazy<(object? Service, PropertyInfo? State)> Probe = new(Resolve, true);
+
+    private static (object?, PropertyInfo?) Resolve()
+    {
+        try
+        {
+            var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+            var main = assemblies.FirstOrDefault(a => a.GetName().Name == "ClassIsland");
+            var core = assemblies.FirstOrDefault(a => a.GetName().Name == "ClassIsland.Core");
+            if (main == null || core == null)
+            {
+                return (null, null);
+            }
+
+            var appType = main.GetType("ClassIsland.App");
+            var getService = appType?.GetMethod("GetService", BindingFlags.Public | BindingFlags.Static);
+            var serviceType = core.GetType("ClassIsland.Core.Abstractions.Services.ILessonsService");
+            if (getService == null || serviceType == null)
+            {
+                return (null, null);
+            }
+
+            var service = getService.MakeGenericMethod(serviceType).Invoke(null, null);
+            return (service, serviceType.GetProperty("CurrentState"));
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Write("获取课表服务失败：" + ex.Message);
+            return (null, null);
+        }
+    }
+
+    public static bool IsOnClass() => IsState("OnClass");
+
+    public static bool IsBreaking() => IsState("Breaking");
+
+    private static bool IsState(string stateName)
+    {
+        try
+        {
+            var (service, stateProperty) = Probe.Value;
+            if (service == null || stateProperty == null)
+            {
+                return false;
+            }
+
+            var state = stateProperty.GetValue(service);
+            return state != null && string.Equals(state.ToString(), stateName, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}
+
