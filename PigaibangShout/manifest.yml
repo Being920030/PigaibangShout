@@ -1,0 +1,9 @@
+# nonk8s
+id: doubao.pigaibang.shout
+name: 批改邦喊话通知
+description: 接收批改邦「教室远程喊话」的内容，在 ClassIsland 上弹出一张会自动消失的临时通知卡片。
+entranceAssembly: "PigaibangShout.dll"
+url: https://xcx.pigaibang.com
+version: 1.0.0.0
+apiVersion: 2.0.0.0
+author: Being
