@@ -47,6 +47,11 @@ public class ShoutNotificationProvider : NotificationProviderBase
     {
         var stay = TimeSpan.FromMilliseconds(Math.Max(3000, durationMs));
 
+        // 老师自定义了名字优先用它，没填就用批改邦推过来的默认用户名。
+        var sender = string.IsNullOrWhiteSpace(_settings.SenderName)
+            ? payload.SenderName
+            : _settings.SenderName.Trim();
+
         Dispatcher.UIThread.Post(() =>
         {
             try
@@ -55,14 +60,14 @@ public class ShoutNotificationProvider : NotificationProviderBase
                 {
                     // 组件可能被主界面重载弄丢了，这里顺手补一次。
                     _injector.TryEnsure();
-                    ShoutTextBus.Publish(payload.Message, payload.SenderName, stay);
+                    ShoutTextBus.Publish(payload.Message, sender, stay);
                 }
 
                 if (_settings.AlsoShowNativeNotification)
                 {
-                    var maskText = string.IsNullOrWhiteSpace(payload.SenderName)
+                    var maskText = string.IsNullOrWhiteSpace(sender)
                         ? "教室喊话"
-                        : $"教室喊话 · {payload.SenderName}";
+                        : $"教室喊话 · {sender}";
 
                     ShowNotification(new NotificationRequest
                     {

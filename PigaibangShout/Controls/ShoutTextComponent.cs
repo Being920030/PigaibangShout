@@ -16,21 +16,21 @@ using PigaibangShout.Services;
 namespace PigaibangShout.Controls;
 
 /// <summary>
-/// 主界面上的「喊话文本」组件：空闲时显示「无通知」，批改邦来喊话时换成黄色警示卡片显示正文，
+/// 主界面上的「喊话文本」组件：空闲时显示「无通知」，批改邦来喊话时换成黑色文字（无底色）显示正文，
 /// 停留一段时间后自动恢复成空闲态。
 /// </summary>
 [ComponentInfo(
     ShoutComponentIds.ComponentId,
     "批改邦喊话",
     "\ue7f4",
-    "显示批改邦「教室远程喊话」的内容。空闲时显示「无通知」，有喊话时以黄色警示样式显示正文，停留一段时间后恢复。")]
+    "显示批改邦「教室远程喊话」的内容。空闲时显示「无通知」，有喊话时以黑色文字（无底色）显示正文，开头红黄交替闪烁，停留一段时间后恢复。")]
 public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextComponentRef
 {
-    private static readonly IBrush ActiveBackground = new SolidColorBrush(Color.Parse("#FFFFE79A"));
     private static readonly IBrush ActiveForeground = new SolidColorBrush(Color.Parse("#FF1F1F1F"));
-    private static readonly IBrush AlertForeground = new SolidColorBrush(Color.Parse("#FF7A5A00"));
+    private static readonly IBrush AlertForeground = new SolidColorBrush(Color.Parse("#FFFFC107"));
     private static readonly IBrush IdleForeground = new SolidColorBrush(Color.Parse("#FF9AA0A6"));
     private static readonly IBrush FlashRed = new SolidColorBrush(Color.Parse("#FFE53935"));
+    private static readonly IBrush FlashYellow = new SolidColorBrush(Color.Parse("#FFFFC107"));
 
     private readonly IconText _alertIcon;
     private readonly TextBlock _badge;
@@ -192,8 +192,9 @@ public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextCom
             var fontSize = options.FontSize;
 
             _container.IsVisible = true;
-            _container.Background = ActiveBackground;
-            _container.Padding = new Thickness(10, 2, 12, 2);
+            // 不要黄底，只留黄字。
+            _container.Background = Brushes.Transparent;
+            _container.Padding = new Thickness(0);
             _alertIcon.IsVisible = true;
 
             _message.Text = message;
@@ -201,9 +202,13 @@ public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextCom
             _message.FontWeight = FontWeight.SemiBold;
             _message.Foreground = ActiveForeground;
 
-            if (showSender && !string.IsNullOrWhiteSpace(sender))
+            // 老师自定义了名字就固定用它，没填才用批改邦里的默认用户名。
+            var displayName = string.IsNullOrWhiteSpace(options.SenderName) ? sender : options.SenderName.Trim();
+
+            if (showSender && !string.IsNullOrWhiteSpace(displayName))
             {
-                _badge.Text = $"{sender}：";
+                _badge.Text = $"{displayName}：";
+                _badge.Foreground = ActiveForeground;
                 _badge.IsVisible = true;
             }
             else
@@ -305,6 +310,7 @@ public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextCom
             return;
         }
 
+        // 闪烁期间在红色和黄色之间来回切，闪完才回到正常黑字。
         if (_flashPhase)
         {
             _message.Foreground = FlashRed;
@@ -313,9 +319,9 @@ public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextCom
         }
         else
         {
-            _message.Foreground = ActiveForeground;
-            _badge.Foreground = ActiveForeground;
-            _alertIcon.Foreground = AlertForeground;
+            _message.Foreground = FlashYellow;
+            _badge.Foreground = FlashYellow;
+            _alertIcon.Foreground = FlashYellow;
         }
     }
 

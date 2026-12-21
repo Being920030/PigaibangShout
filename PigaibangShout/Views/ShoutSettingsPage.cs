@@ -49,7 +49,7 @@ public class ShoutSettingsPage : SettingsPageBase
         });
         root.Children.Add(new TextBlock
         {
-            Text = "老师用批改邦发「教室远程喊话」时，ClassIsland 主界面会显示一段黄色警示文字。下面控制它显示成什么样。",
+            Text = "老师用批改邦发「教室远程喊话」时，ClassIsland 主界面会显示一段黑色喊话文字（无底色），开头在红色和黄色之间交替闪烁。下面控制它显示成什么样。",
             FontSize = 13,
             Opacity = 0.7,
             TextWrapping = TextWrapping.Wrap,
@@ -96,6 +96,22 @@ public class ShoutSettingsPage : SettingsPageBase
         root.Children.Add(Row("显示发送人", "在正文前面显示发喊话的老师名字，例如「王老师：」。",
             Toggle(settings.ShowSender, v => { settings.ShowSender = v; settings.Save(); })));
 
+        var senderNameBox = new TextBox
+        {
+            Width = 220,
+            Watermark = "留空用批改邦里的默认用户名",
+            Text = settings.SenderName ?? ""
+        };
+        senderNameBox.TextChanged += (_, _) =>
+        {
+            if (_loading) return;
+            settings.SenderName = senderNameBox.Text ?? "";
+            settings.Save();
+        };
+        root.Children.Add(Row("自定义发送人名字",
+            "填了就一律显示这个名字；留空则跟着批改邦账号里老师的默认用户名走。",
+            senderNameBox));
+
         root.Children.Add(Row("空闲时隐藏组件", "关闭时没有喊话会显示一行浅灰的「无通知」；打开则整段不显示。",
             Toggle(settings.HideWhenIdle, v => { settings.HideWhenIdle = v; settings.Save(); })));
 
@@ -111,8 +127,8 @@ public class ShoutSettingsPage : SettingsPageBase
             "下课时收到的喊话不再按秒数倒计时，一直挂在主界面，等上课才收起（最多保持 30 分钟）。",
             Toggle(settings.HoldThroughBreak, v => { settings.HoldThroughBreak = v; settings.Save(); })));
 
-        root.Children.Add(Row("开头红色闪烁",
-            "喊话刚出现时文字在红色和正常色之间闪几下，更容易被注意到。",
+        root.Children.Add(Row("开头红黄交错闪烁",
+            "喊话刚出现时文字在红色和黄色之间来回闪，闪完回到正常黑字，更容易被注意到。",
             Toggle(settings.FlashOnStart, v => { settings.FlashOnStart = v; settings.Save(); })));
 
         var flashSeconds = new NumericUpDown
@@ -131,7 +147,7 @@ public class ShoutSettingsPage : SettingsPageBase
             settings.Save();
         };
         root.Children.Add(Row("闪烁时长（秒）",
-            "红色闪烁持续多久，默认 6 秒；填 0 表示不闪。", flashSeconds));
+            "红黄交错闪烁持续多久，默认 6 秒；填 0 表示不闪。", flashSeconds));
 
         root.Children.Add(SectionTitle("接收"));
 
