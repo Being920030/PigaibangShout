@@ -49,10 +49,8 @@ public class ShoutNotificationProvider : NotificationProviderBase
             ? TimeSpan.MaxValue
             : TimeSpan.FromMilliseconds(Math.Max(3000, durationMs));
 
-        // 老师自定义了名字优先用它，没填就用批改邦推过来的默认用户名。
-        var sender = string.IsNullOrWhiteSpace(_settings.SenderName)
-            ? payload.SenderName
-            : _settings.SenderName.Trim();
+        // 按设置把批改邦用户名和自定义名字拼起来（例如「王」+「老师」＝「王老师」）。
+        var sender = _settings.BuildSender(payload.SenderName);
 
         Dispatcher.UIThread.Post(() =>
         {

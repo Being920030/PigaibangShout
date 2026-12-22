@@ -219,8 +219,8 @@ public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextCom
             _message.FontWeight = FontWeight.SemiBold;
             _message.Foreground = ActiveForeground;
 
-            // 老师自定义了名字就固定用它，没填才用批改邦里的默认用户名。
-            var displayName = string.IsNullOrWhiteSpace(options.SenderName) ? sender : options.SenderName.Trim();
+            // 名字在通知入口已按设置拼好（批改邦用户名 + 自定义名字），这里直接用。
+            var displayName = (sender ?? "").Trim();
 
             if (showSender && !string.IsNullOrWhiteSpace(displayName))
             {

@@ -37,8 +37,70 @@ public sealed class PluginSettings
     /// <summary>正文前面是否显示发喊话的老师名字。</summary>
     public bool ShowSender { get; set; } = true;
 
-    /// <summary>自定义发送人名字；留空则用批改邦账号里的默认用户名。</summary>
+    /// <summary>自定义老师名字，可以有多个（设置页用「＋」增加）。</summary>
+    public System.Collections.Generic.List<string> SenderNames { get; set; } = new();
+
+    /// <summary>当前使用第几个自定义名字（从 0 开始）；-1 表示不用自定义名字。</summary>
+    public int SenderNameIndex { get; set; } = -1;
+
+    /// <summary>名字显示方式：0 = 批改邦用户名 + 自定义名字（默认）；1 = 只显示自定义名字；2 = 只显示批改邦用户名。</summary>
+    public int SenderNameMode { get; set; }
+
+    /// <summary>旧版的单个自定义名字，只用于把老配置迁移到 SenderNames。</summary>
     public string SenderName { get; set; } = "";
+
+    /// <summary>当前选中的自定义名字（没选或没填时返回空串）。</summary>
+    public string CurrentSenderName =>
+        SenderNameIndex >= 0 && SenderNameIndex < SenderNames.Count
+            ? (SenderNames[SenderNameIndex] ?? "").Trim()
+            : "";
+
+    /// <summary>把批改邦用户名和自定义名字拼成最终显示的名字。</summary>
+    public string BuildSender(string payloadSender)
+    {
+        var user = (payloadSender ?? "").Trim();
+        var custom = CurrentSenderName;
+        if (string.IsNullOrEmpty(custom))
+        {
+            return user;
+        }
+
+        return SenderNameMode switch
+        {
+            1 => custom,
+            2 => user,
+            _ => string.IsNullOrEmpty(user) ? custom : user + custom
+        };
+    }
+
+    /// <summary>修正老配置、空值等不合法状态。</summary>
+    public void Normalize()
+    {
+        SenderNames ??= new System.Collections.Generic.List<string>();
+        if (SenderNames.Count == 0 && !string.IsNullOrWhiteSpace(SenderName))
+        {
+            SenderNames.Add(SenderName.Trim());
+            SenderNameIndex = 0;
+        }
+
+        if (SenderNames.Count == 0)
+        {
+            SenderNameIndex = -1;
+        }
+        else if (SenderNameIndex < -1)
+        {
+            SenderNameIndex = -1;
+        }
+        else if (SenderNameIndex >= SenderNames.Count)
+        {
+            SenderNameIndex = SenderNames.Count - 1;
+        }
+
+        if (SenderNameMode < 0 || SenderNameMode > 2)
+        {
+            SenderNameMode = 0;
+        }
+    }
 
     /// <summary>达到这个秒数就算老师选的「长时间保留」：不按秒数自动消失、上课也不清除，一直留到关机。</summary>
     public int LongShoutThresholdSeconds { get; set; } = 300;
@@ -77,6 +139,7 @@ public sealed class PluginSettings
                     new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 if (loaded != null)
                 {
+                    loaded.Normalize();
                     Current = loaded;
                     return loaded;
                 }
