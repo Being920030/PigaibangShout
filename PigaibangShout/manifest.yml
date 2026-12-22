@@ -4,6 +4,6 @@ name: 批改邦喊话通知
 description: 接收批改邦「教室远程喊话」，在 ClassIsland 主界面用黑字显示喊话文字，开头红黄交错闪烁，可自定义老师名字。
 entranceAssembly: "PigaibangShout.dll"
 url: https://xcx.pigaibang.com
-version: 1.0.1
+version: 1.0.2
 apiVersion: 2.0.0.0
 author: Being

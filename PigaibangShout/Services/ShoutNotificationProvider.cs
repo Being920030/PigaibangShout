@@ -43,9 +43,11 @@ public class ShoutNotificationProvider : NotificationProviderBase
         });
     }
 
-    public void ShowShout(ShoutPayload payload, int durationMs)
+    public void ShowShout(ShoutPayload payload, int durationMs, bool permanent = false)
     {
-        var stay = TimeSpan.FromMilliseconds(Math.Max(3000, durationMs));
+        var stay = permanent
+            ? TimeSpan.MaxValue
+            : TimeSpan.FromMilliseconds(Math.Max(3000, durationMs));
 
         // 老师自定义了名字优先用它，没填就用批改邦推过来的默认用户名。
         var sender = string.IsNullOrWhiteSpace(_settings.SenderName)
@@ -60,7 +62,7 @@ public class ShoutNotificationProvider : NotificationProviderBase
                 {
                     // 组件可能被主界面重载弄丢了，这里顺手补一次。
                     _injector.TryEnsure();
-                    ShoutTextBus.Publish(payload.Message, sender, stay);
+                    ShoutTextBus.Publish(payload.Message, sender, stay, permanent);
                 }
 
                 if (_settings.AlsoShowNativeNotification)
@@ -78,7 +80,8 @@ public class ShoutNotificationProvider : NotificationProviderBase
                         }),
                         OverlayContent = NotificationContent.CreateSimpleTextContent(payload.Message, c =>
                         {
-                            c.Duration = stay;
+                            // 长期喊话的遮罩不要一直糊在屏幕上，主界面组件会一直保留。
+                            c.Duration = permanent ? TimeSpan.FromSeconds(8) : stay;
                             c.SpeechContent = payload.Message;
                         })
                     });

@@ -19,6 +19,7 @@ public class Plugin : PluginBase
         var configFolder = PluginConfigFolder;
         PluginLog.Init(configFolder);
         var settings = PluginSettings.Load(configFolder);
+        LongShoutStore.Init(configFolder);
         PluginLog.Write($"插件初始化，端口 {settings.Port}");
 
         services.AddSingleton(settings);

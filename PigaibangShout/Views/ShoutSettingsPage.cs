@@ -188,6 +188,40 @@ public class ShoutSettingsPage : SettingsPageBase
         root.Children.Add(Row("最长显示时间（秒）",
             "老师选「长时间显示」时的上限，默认 120 秒。", maxDuration));
 
+        var longThreshold = new NumericUpDown
+        {
+            Minimum = 60,
+            Maximum = 3600,
+            Increment = 30,
+            FormatString = "0",
+            Value = settings.LongShoutThresholdSeconds,
+            Width = 150
+        };
+        longThreshold.ValueChanged += (_, e) =>
+        {
+            if (_loading) return;
+            settings.LongShoutThresholdSeconds = (int)(e.NewValue ?? 300);
+            settings.Save();
+        };
+        root.Children.Add(Row("长期保留阈值（秒）",
+            "批改邦给的时长达到这个秒数就当作「长时间保留」：不自动消失、上课也不清除，一直留到关机（默认 300 秒，正好是批改邦页面的时长上限）。",
+            longThreshold));
+
+        var clearLongButton = new Button
+        {
+            Content = "清除长期喊话",
+            Padding = new Thickness(16, 6),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        clearLongButton.Click += (_, _) =>
+        {
+            ShoutTextBus.Clear();
+            PluginLog.Write("已手动清除长期喊话");
+        };
+        root.Children.Add(Row("清除长期喊话",
+            "点这里立刻收掉主界面上的喊话并删掉磁盘记录；关机、老师发新喊话时也会自动清掉。",
+            clearLongButton));
+
         root.Children.Add(Row("抑制批改邦自己的弹窗",
             "ClassIsland 显示喊话时，让批改邦不再弹它自己的桌面窗口。",
             Toggle(settings.SuppressDesktopPopup, v => { settings.SuppressDesktopPopup = v; settings.Save(); })));

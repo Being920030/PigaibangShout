@@ -45,6 +45,8 @@ public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextCom
     private DateTime _flashUntil;
     private bool _holdThroughBreak;
     private DateTime _holdDeadline;
+    /// <summary>老师选了「长时间保留」：不自动消失、上课也不清除，一直留到关机。</summary>
+    private bool _permanent;
 
     public ShoutTextComponent()
     {
@@ -121,8 +123,9 @@ public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextCom
         _classWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _classWatch.Tick += (_, _) =>
         {
-            if (!_showing)
+            if (!_showing || _permanent)
             {
+                // 长期保留的喊话不受上课/下课影响。
                 return;
             }
 
@@ -150,12 +153,19 @@ public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextCom
     {
         base.OnAttachedToVisualTree(e);
         ShoutTextBus.ShoutUpdated += OnShoutUpdated;
+        ShoutTextBus.ShoutCleared += OnShoutCleared;
         _classWatch.Start();
         PluginLog.Write("喊话文本组件已挂到主界面");
 
-        if (ShoutTextBus.TryGetActive(out var message, out var sender, out var remaining))
+        if (ShoutTextBus.TryGetActive(out var message, out var sender, out var remaining, out var permanent))
         {
-            ShowShout(message, sender, remaining);
+            ShowShout(message, sender, remaining, permanent);
+        }
+        else if (LongShoutStore.TryRestore(out var keptMessage, out var keptSender))
+        {
+            // ClassIsland 重启过、但电脑没关机：把长期喊话接回来。
+            PluginLog.Write("恢复上次长期保留的喊话：" + keptMessage);
+            ShowShout(keptMessage, keptSender, TimeSpan.MaxValue, true);
         }
         else
         {
@@ -167,20 +177,27 @@ public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextCom
     {
         base.OnDetachedFromVisualTree(e);
         ShoutTextBus.ShoutUpdated -= OnShoutUpdated;
+        ShoutTextBus.ShoutCleared -= OnShoutCleared;
         _timer.Stop();
         _classWatch.Stop();
     }
 
-    private void OnShoutUpdated(string message, string sender, TimeSpan duration)
+    private void OnShoutCleared()
     {
-        Dispatcher.UIThread.Post(() => ShowShout(message, sender, duration));
+        Dispatcher.UIThread.Post(HideShout);
     }
 
-    public void ShowShout(string message, string sender, TimeSpan duration)
+    private void OnShoutUpdated(string message, string sender, TimeSpan duration, bool permanent)
+    {
+        Dispatcher.UIThread.Post(() => ShowShout(message, sender, duration, permanent));
+    }
+
+    public void ShowShout(string message, string sender, TimeSpan duration, bool permanent)
     {
         try
         {
-            if (PluginSettings.Current.ClearOnClass && ClassStateProbe.IsOnClass())
+            // 长期保留的喊话上课期间也要显示，不按 ClearOnClass 丢掉。
+            if (!permanent && PluginSettings.Current.ClearOnClass && ClassStateProbe.IsOnClass())
             {
                 PluginLog.Write("当前在上课，按设置不显示这条喊话");
                 ApplyIdle();
@@ -217,28 +234,39 @@ public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextCom
             }
 
             _showing = true;
+            _permanent = permanent;
             _timer.Stop();
 
-            // 下课期间收到的喊话：不按秒数倒计时，一直挂到上课。
-            _holdThroughBreak = options.HoldThroughBreak && ClassStateProbe.IsBreaking();
-            if (_holdThroughBreak)
+            if (permanent)
             {
-                _timer.Stop();
-                _holdDeadline = DateTime.Now.AddMinutes(30);
-                PluginLog.Write("当前是下课时间，这条喊话会一直显示到上课");
+                // 长期保留：不设倒计时，也不采用「下课时挂到上课」的逻辑，一直显示到关机。
+                _holdThroughBreak = false;
+                _holdDeadline = DateTime.MaxValue;
+                PluginLog.Write("长期喊话：一直保留到关机（不受上下课影响）");
             }
             else
             {
-                var stay = duration;
-                if (options.AlwaysUseOwnDuration || stay <= TimeSpan.Zero)
+                // 下课期间收到的喊话：不按秒数倒计时，一直挂到上课。
+                _holdThroughBreak = options.HoldThroughBreak && ClassStateProbe.IsBreaking();
+                if (_holdThroughBreak)
                 {
-                    var seconds = options.DefaultDurationSeconds;
-                    stay = TimeSpan.FromSeconds(seconds > 0 ? seconds : 30);
+                    _timer.Stop();
+                    _holdDeadline = DateTime.Now.AddMinutes(30);
+                    PluginLog.Write("当前是下课时间，这条喊话会一直显示到上课");
                 }
+                else
+                {
+                    var stay = duration;
+                    if (options.AlwaysUseOwnDuration || stay <= TimeSpan.Zero)
+                    {
+                        var seconds = options.DefaultDurationSeconds;
+                        stay = TimeSpan.FromSeconds(seconds > 0 ? seconds : 30);
+                    }
 
-                _holdDeadline = DateTime.MaxValue;
-                _timer.Interval = stay;
-                _timer.Start();
+                    _holdDeadline = DateTime.MaxValue;
+                    _timer.Interval = stay;
+                    _timer.Start();
+                }
             }
 
             if (options.FlashOnStart)
@@ -261,6 +289,7 @@ public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextCom
         try
         {
             _showing = false;
+            _permanent = false;
             _holdThroughBreak = false;
             _timer.Stop();
             StopFlash();
@@ -329,6 +358,7 @@ public class ShoutTextComponent : ComponentBase<ShoutTextSettings>, ShoutTextCom
     private void ApplyIdle()
     {
         _showing = false;
+        _permanent = false;
         _holdThroughBreak = false;
         if (_flashTimer.IsEnabled)
         {

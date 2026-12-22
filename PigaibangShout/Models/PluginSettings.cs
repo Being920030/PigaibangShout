@@ -40,6 +40,9 @@ public sealed class PluginSettings
     /// <summary>自定义发送人名字；留空则用批改邦账号里的默认用户名。</summary>
     public string SenderName { get; set; } = "";
 
+    /// <summary>达到这个秒数就算老师选的「长时间保留」：不按秒数自动消失、上课也不清除，一直留到关机。</summary>
+    public int LongShoutThresholdSeconds { get; set; } = 300;
+
     /// <summary>喊话正文字号。</summary>
     public double FontSize { get; set; } = 22;
 

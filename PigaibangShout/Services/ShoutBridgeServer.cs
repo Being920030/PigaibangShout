@@ -159,11 +159,23 @@ public sealed class ShoutBridgeServer
                     return;
                 }
 
-                var durationMs = payload.DurationMs > 0
+                var requestedMs = payload.DurationMs > 0
                     ? payload.DurationMs
                     : _settings.DefaultDurationSeconds * 1000;
-                durationMs = Math.Clamp(durationMs, 3000,
-                    Math.Max(3000, _settings.MaxDurationSeconds * 1000));
+
+                // 批改邦的「长时间显示」给的就是它自己的上限（页面钩子会把时长截到 5 分钟），
+                // 达到阈值就当作长期保留：不自动消失、上课也不清除，一直留到关机。
+                var thresholdMs = Math.Max(60, _settings.LongShoutThresholdSeconds) * 1000;
+                var permanent = requestedMs >= thresholdMs;
+
+                var durationMs = permanent
+                    ? 0
+                    : Math.Clamp(requestedMs, 3000, Math.Max(3000, _settings.MaxDurationSeconds * 1000));
+
+                if (permanent)
+                {
+                    PluginLog.Write($"这条喊话按长期保留处理（批改邦给 {requestedMs / 1000.0:0.#} 秒 ≥ 阈值 {thresholdMs / 1000} 秒）");
+                }
 
                 var provider = ShoutNotificationProvider.Instance;
                 if (provider == null)
@@ -172,7 +184,7 @@ public sealed class ShoutBridgeServer
                 }
                 else
                 {
-                    provider.ShowShout(payload, durationMs);
+                    provider.ShowShout(payload, durationMs, permanent);
                 }
 
                 var reply = _settings.SuppressDesktopPopup
