@@ -37,68 +37,59 @@ public sealed class PluginSettings
     /// <summary>正文前面是否显示发喊话的老师名字。</summary>
     public bool ShowSender { get; set; } = true;
 
-    /// <summary>自定义老师名字，可以有多个（设置页用「＋」增加）。</summary>
-    public System.Collections.Generic.List<string> SenderNames { get; set; } = new();
+    /// <summary>「批改邦用户名 → 显示的老师名字」对照表，一个用户名一条。</summary>
+    public System.Collections.Generic.List<SenderMapping> SenderMappings { get; set; } = new();
 
-    /// <summary>当前使用第几个自定义名字（从 0 开始）；-1 表示不用自定义名字。</summary>
-    public int SenderNameIndex { get; set; } = -1;
-
-    /// <summary>名字显示方式：0 = 批改邦用户名 + 自定义名字（默认）；1 = 只显示自定义名字；2 = 只显示批改邦用户名。</summary>
-    public int SenderNameMode { get; set; }
-
-    /// <summary>旧版的单个自定义名字，只用于把老配置迁移到 SenderNames。</summary>
+    /// <summary>没匹配到对照表时使用的默认名字；留空则显示批改邦原来的用户名。</summary>
     public string SenderName { get; set; } = "";
 
-    /// <summary>当前选中的自定义名字（没选或没填时返回空串）。</summary>
-    public string CurrentSenderName =>
-        SenderNameIndex >= 0 && SenderNameIndex < SenderNames.Count
-            ? (SenderNames[SenderNameIndex] ?? "").Trim()
-            : "";
-
-    /// <summary>把批改邦用户名和自定义名字拼成最终显示的名字。</summary>
+    /// <summary>按对照表把批改邦用户名换成对应的老师名字。</summary>
     public string BuildSender(string payloadSender)
     {
         var user = (payloadSender ?? "").Trim();
-        var custom = CurrentSenderName;
-        if (string.IsNullOrEmpty(custom))
+
+        if (SenderMappings != null)
         {
-            return user;
+            // 先找用户名完全对得上的，再找没填用户名（视为任意用户名都用它）的那条。
+            SenderMapping? fallback = null;
+            foreach (var m in SenderMappings)
+            {
+                if (m == null || string.IsNullOrWhiteSpace(m.Display))
+                {
+                    continue;
+                }
+
+                var key = (m.Key ?? "").Trim();
+                if (key.Length == 0)
+                {
+                    fallback ??= m;
+                    continue;
+                }
+
+                if (string.Equals(key, user, System.StringComparison.OrdinalIgnoreCase))
+                {
+                    return m.Display.Trim();
+                }
+            }
+
+            if (fallback != null)
+            {
+                return fallback.Display.Trim();
+            }
         }
 
-        return SenderNameMode switch
-        {
-            1 => custom,
-            2 => user,
-            _ => string.IsNullOrEmpty(user) ? custom : user + custom
-        };
+        return string.IsNullOrWhiteSpace(SenderName) ? user : SenderName.Trim();
     }
 
     /// <summary>修正老配置、空值等不合法状态。</summary>
     public void Normalize()
     {
-        SenderNames ??= new System.Collections.Generic.List<string>();
-        if (SenderNames.Count == 0 && !string.IsNullOrWhiteSpace(SenderName))
+        SenderMappings ??= new System.Collections.Generic.List<SenderMapping>();
+        SenderMappings.RemoveAll(m => m == null);
+        foreach (var m in SenderMappings)
         {
-            SenderNames.Add(SenderName.Trim());
-            SenderNameIndex = 0;
-        }
-
-        if (SenderNames.Count == 0)
-        {
-            SenderNameIndex = -1;
-        }
-        else if (SenderNameIndex < -1)
-        {
-            SenderNameIndex = -1;
-        }
-        else if (SenderNameIndex >= SenderNames.Count)
-        {
-            SenderNameIndex = SenderNames.Count - 1;
-        }
-
-        if (SenderNameMode < 0 || SenderNameMode > 2)
-        {
-            SenderNameMode = 0;
+            m.Key ??= "";
+            m.Display ??= "";
         }
     }
 
@@ -178,6 +169,16 @@ public sealed class PluginSettings
             Services.PluginLog.Write("保存设置失败：" + ex.Message);
         }
     }
+}
+
+/// <summary>一条「批改邦用户名 → 显示的老师名字」对照。</summary>
+public sealed class SenderMapping
+{
+    /// <summary>批改邦payload里的用户名；留空表示任意用户名都用这条。</summary>
+    public string Key { get; set; } = "";
+
+    /// <summary>显示成哪位老师。</summary>
+    public string Display { get; set; } = "";
 }
 
 /// <summary>一条喊话。</summary>

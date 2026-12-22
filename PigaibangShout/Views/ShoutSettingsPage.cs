@@ -96,63 +96,68 @@ public class ShoutSettingsPage : SettingsPageBase
         root.Children.Add(Row("显示发送人", "在正文前面显示发喊话的老师名字，例如「王老师：」。",
             Toggle(settings.ShowSender, v => { settings.ShowSender = v; settings.Save(); })));
 
-        // ── 自定义老师名字：可多个，用「＋」增加 ──
+        // ── 用户名 → 老师名字 对照表：一个用户名一条，用「＋」增加 ──
         settings.Normalize();
 
-        var namePanel = new StackPanel { Spacing = 8, Width = 360 };
-        var pickCombo = new ComboBox { Width = 360, HorizontalAlignment = HorizontalAlignment.Left };
-        var listPanel = new StackPanel { Spacing = 6 };
-        var addingToggled = false;
-        var buildingList = false;
+        var mapPanel = new StackPanel { Spacing = 6, Width = 360 };
+        var buildingMap = false;
 
-        void RefreshChoices()
+        void RebuildMap()
         {
-            addingToggled = true;
-            var items = new System.Collections.Generic.List<string> { "使用批改邦用户名（不拼接）" };
-            for (var i = 0; i < settings.SenderNames.Count; i++)
+            buildingMap = true;
+            mapPanel.Children.Clear();
+            if (settings.SenderMappings.Count == 0)
             {
-                var text = (settings.SenderNames[i] ?? "").Trim();
-                items.Add("名字 " + (i + 1) + "：" + (text.Length == 0 ? "(未填写)" : text));
-            }
-
-            pickCombo.ItemsSource = items;
-            pickCombo.SelectedIndex = settings.SenderNameIndex + 1;
-            addingToggled = false;
-        }
-
-        void RebuildNames()
-        {
-            buildingList = true;
-            listPanel.Children.Clear();
-            if (settings.SenderNames.Count == 0)
-            {
-                listPanel.Children.Add(new TextBlock
+                mapPanel.Children.Add(new TextBlock
                 {
-                    Text = "还没有自定义名字，点下面「＋」添加。",
+                    Text = "还没有对照，点下面「＋」添加一条。",
                     FontSize = 12,
                     Opacity = 0.6
                 });
             }
 
-            for (var i = 0; i < settings.SenderNames.Count; i++)
+            for (var i = 0; i < settings.SenderMappings.Count; i++)
             {
                 var idx = i;
-                var line = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
+                var item = settings.SenderMappings[idx];
 
-                var box = new TextBox
+                var line = new StackPanel
                 {
-                    Width = 268,
-                    Text = settings.SenderNames[idx] ?? "",
-                    Watermark = "例如：老师"
+                    Orientation = Avalonia.Layout.Orientation.Horizontal,
+                    Spacing = 6
                 };
-                box.TextChanged += (_, _) =>
+
+                var keyBox = new TextBox
                 {
-                    if (buildingList || idx >= settings.SenderNames.Count)
+                    Width = 140,
+                    Text = item.Key ?? "",
+                    Watermark = "批改邦用户名"
+                };
+                keyBox.TextChanged += (_, _) =>
+                {
+                    if (buildingMap || idx >= settings.SenderMappings.Count)
                     {
                         return;
                     }
 
-                    settings.SenderNames[idx] = box.Text ?? "";
+                    settings.SenderMappings[idx].Key = keyBox.Text ?? "";
+                    settings.Save();
+                };
+
+                var nameBox = new TextBox
+                {
+                    Width = 150,
+                    Text = item.Display ?? "",
+                    Watermark = "显示的老师名字"
+                };
+                nameBox.TextChanged += (_, _) =>
+                {
+                    if (buildingMap || idx >= settings.SenderMappings.Count)
+                    {
+                        return;
+                    }
+
+                    settings.SenderMappings[idx].Display = nameBox.Text ?? "";
                     settings.Save();
                 };
 
@@ -165,105 +170,70 @@ public class ShoutSettingsPage : SettingsPageBase
                 };
                 remove.Click += (_, _) =>
                 {
-                    if (idx >= settings.SenderNames.Count)
+                    if (idx >= settings.SenderMappings.Count)
                     {
                         return;
                     }
 
-                    settings.SenderNames.RemoveAt(idx);
-                    if (settings.SenderNameIndex == idx)
-                    {
-                        settings.SenderNameIndex = -1;
-                    }
-                    else if (settings.SenderNameIndex > idx)
-                    {
-                        settings.SenderNameIndex--;
-                    }
-
-                    settings.Normalize();
+                    settings.SenderMappings.RemoveAt(idx);
                     settings.Save();
-                    RebuildNames();
-                    RefreshChoices();
+                    RebuildMap();
                 };
 
-                line.Children.Add(box);
+                line.Children.Add(keyBox);
+                line.Children.Add(new TextBlock
+                {
+                    Text = "→",
+                    FontSize = 15,
+                    Opacity = 0.6,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                line.Children.Add(nameBox);
                 line.Children.Add(remove);
-                listPanel.Children.Add(line);
+                mapPanel.Children.Add(line);
             }
 
             var addButton = new Button
             {
-                Content = "＋ 添加名字",
+                Content = "＋ 添加对照",
                 Padding = new Thickness(14, 6),
                 HorizontalAlignment = HorizontalAlignment.Left
             };
             addButton.Click += (_, _) =>
             {
-                settings.SenderNames.Add("");
-                if (settings.SenderNameIndex < 0)
-                {
-                    settings.SenderNameIndex = settings.SenderNames.Count - 1;
-                }
-
+                settings.SenderMappings.Add(new SenderMapping());
                 settings.Save();
-                RebuildNames();
-                RefreshChoices();
+                RebuildMap();
             };
-            listPanel.Children.Add(addButton);
-            buildingList = false;
+            mapPanel.Children.Add(addButton);
+            buildingMap = false;
         }
 
-        pickCombo.SelectionChanged += (_, _) =>
-        {
-            if (addingToggled)
-            {
-                return;
-            }
+        RebuildMap();
 
-            settings.SenderNameIndex = pickCombo.SelectedIndex - 1;
-            settings.Save();
-        };
+        root.Children.Add(Row("用户名 → 老师名字",
+            "按批改邦里的用户名分别指定显示成哪位老师：左边填用户名，右边填老师名字，点「＋」增加多条。用户名留空表示任何用户名都用这条；没配到的就显示原来的用户名。",
+            mapPanel));
 
-        RebuildNames();
-        RefreshChoices();
-
-        namePanel.Children.Add(new TextBlock
-        {
-            Text = "显示时用哪一个：",
-            FontSize = 12,
-            Opacity = 0.62
-        });
-        namePanel.Children.Add(pickCombo);
-        namePanel.Children.Add(listPanel);
-
-        root.Children.Add(Row("自定义老师名字",
-            "可以加多个名字，点「＋」增加；上面的下拉框选当前用哪个，或选「使用批改邦用户名」。",
-            namePanel));
-
-        var senderMode = new ComboBox
+        var defaultNameBox = new TextBox
         {
             Width = 220,
-            ItemsSource = new System.Collections.Generic.List<string>
-            {
-                "批改邦用户名 + 自定义名字",
-                "只显示自定义名字",
-                "只显示批改邦用户名"
-            },
-            SelectedIndex = settings.SenderNameMode
+            Watermark = "留空则显示原来的用户名",
+            Text = settings.SenderName ?? ""
         };
-        senderMode.SelectionChanged += (_, _) =>
+        defaultNameBox.TextChanged += (_, _) =>
         {
-            if (_loading || senderMode.SelectedIndex < 0)
+            if (_loading)
             {
                 return;
             }
 
-            settings.SenderNameMode = senderMode.SelectedIndex;
+            settings.SenderName = defaultNameBox.Text ?? "";
             settings.Save();
         };
-        root.Children.Add(Row("名字显示方式",
-            "默认把批改邦用户名和自定义名字拼起来，例如用户名「王」+「老师」＝「王老师」。",
-            senderMode));
+        root.Children.Add(Row("默认名字",
+            "上面没配到的用户名统一显示成这个名字。",
+            defaultNameBox));
 
         root.Children.Add(Row("空闲时隐藏组件", "关闭时没有喊话会显示一行浅灰的「无通知」；打开则整段不显示。",
             Toggle(settings.HideWhenIdle, v => { settings.HideWhenIdle = v; settings.Save(); })));
