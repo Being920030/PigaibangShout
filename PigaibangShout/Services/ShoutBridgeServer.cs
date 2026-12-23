@@ -159,23 +159,24 @@ public sealed class ShoutBridgeServer
                     return;
                 }
 
-                var requestedMs = payload.DurationMs > 0
-                    ? payload.DurationMs
-                    : _settings.DefaultDurationSeconds * 1000;
+                // 批改邦里老师选「长时间显示」时，payload 的 durationMs 是 0（源码注释：「0 表示老师设了长时间显示」），
+                // 只有这种才是真正的长期保留；其余带正数时长的都算普通通知。
+                var explicitDuration = payload.DurationMs.HasValue;
+                var rawMs = payload.DurationMs.GetValueOrDefault();
+                var permanent = explicitDuration && rawMs <= 0;
+                var requestedMs = _settings.AlwaysUseOwnDuration || rawMs <= 0
+                    ? _settings.DefaultDurationSeconds * 1000
+                    : rawMs;
 
-                // 批改邦的「长时间显示」给的就是它自己的上限（页面钩子会把时长截到 5 分钟），
-                // 达到阈值就当作长期保留：不自动消失、上课也不清除，一直留到关机。
-                var thresholdMs = Math.Max(60, _settings.LongShoutThresholdSeconds) * 1000;
-                var permanent = requestedMs >= thresholdMs;
-
+                // 普通通知最长显示时间，默认 900 秒（15 分钟）；0 = 不限制。
+                var maxSeconds = _settings.MaxDurationSeconds;
                 var durationMs = permanent
                     ? 0
-                    : Math.Clamp(requestedMs, 3000, Math.Max(3000, _settings.MaxDurationSeconds * 1000));
+                    : (maxSeconds <= 0 ? requestedMs : Math.Min(requestedMs, maxSeconds * 1000));
 
-                if (permanent)
-                {
-                    PluginLog.Write($"这条喊话按长期保留处理（批改邦给 {requestedMs / 1000.0:0.#} 秒 ≥ 阈值 {thresholdMs / 1000} 秒）");
-                }
+                PluginLog.Write(permanent
+                    ? "老师在批改邦选了长时间显示（durationMs=0），这条长期保留到关机"
+                    : $"普通喊话：批改邦给 {requestedMs / 1000.0:0.#} 秒，上限 {maxSeconds} 秒，实际停留 {durationMs / 1000.0:0.#} 秒");
 
                 var provider = ShoutNotificationProvider.Instance;
                 if (provider == null)

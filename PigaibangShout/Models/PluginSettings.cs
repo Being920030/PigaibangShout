@@ -19,8 +19,8 @@ public sealed class PluginSettings
     /// <summary>喊话在主界面停留的秒数。</summary>
     public int DefaultDurationSeconds { get; set; } = 30;
 
-    /// <summary>喊话最长显示秒数（老师设了“长时间显示”也不会超过这个值）。</summary>
-    public int MaxDurationSeconds { get; set; } = 120;
+    /// <summary>普通喊话最长显示秒数，默认 900（15 分钟）；0 = 不限制。</summary>
+    public int MaxDurationSeconds { get; set; } = 900;
 
     /// <summary>卡片强调色。</summary>
     public string AccentColor { get; set; } = "#F08300";
@@ -93,9 +93,6 @@ public sealed class PluginSettings
         }
     }
 
-    /// <summary>达到这个秒数就算老师选的「长时间保留」：不按秒数自动消失、上课也不清除，一直留到关机。</summary>
-    public int LongShoutThresholdSeconds { get; set; } = 300;
-
     /// <summary>喊话正文字号。</summary>
     public double FontSize { get; set; } = 22;
 
@@ -105,8 +102,8 @@ public sealed class PluginSettings
     /// <summary>忽略批改邦自带的时长，一律用 DefaultDurationSeconds。</summary>
     public bool AlwaysUseOwnDuration { get; set; }
 
-    /// <summary>上课时是否不显示 / 清除喊话通知。</summary>
-    public bool ClearOnClass { get; set; }
+    /// <summary>上课时是否隐藏普通喊话（长期保留的那条照常显示）。</summary>
+    public bool ClearOnClass { get; set; } = true;
 
     /// <summary>下课时收到的喊话一直显示，直到上课才收起。</summary>
     public bool HoldThroughBreak { get; set; } = true;
@@ -188,5 +185,7 @@ public sealed class ShoutPayload
     public string Message { get; set; } = "";
     public string SenderName { get; set; } = "";
     public string ImageUrl { get; set; } = "";
-    public int DurationMs { get; set; }
+
+    /// <summary>批改邦给的显示时长；0（或缺失）= 老师选了「长时间显示」，要长期保留。</summary>
+    public int? DurationMs { get; set; }
 }

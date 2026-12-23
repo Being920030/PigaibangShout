@@ -242,8 +242,8 @@ public class ShoutSettingsPage : SettingsPageBase
             "关闭时优先用老师发喊话时选的时长，没带时长才用上面的秒数；打开则一律按上面的秒数显示。",
             Toggle(settings.AlwaysUseOwnDuration, v => { settings.AlwaysUseOwnDuration = v; settings.Save(); })));
 
-        root.Children.Add(Row("上课时消除通知",
-            "打开后上课期间不收新喊话，已经在显示的也会立刻收掉；下课自动恢复。",
+        root.Children.Add(Row("上课时隐藏普通喊话",
+            "上课期间不显示普通喊话，已经在显示的也立刻收起，下课恢复；老师选了「长时间显示」的那条不受影响、照常显示。",
             Toggle(settings.ClearOnClass, v => { settings.ClearOnClass = v; settings.Save(); })));
 
         root.Children.Add(Row("下课时一直显示到上课",
@@ -295,7 +295,7 @@ public class ShoutSettingsPage : SettingsPageBase
 
         var maxDuration = new NumericUpDown
         {
-            Minimum = 5,
+            Minimum = 0,
             Maximum = 3600,
             Increment = 5,
             FormatString = "0",
@@ -305,30 +305,12 @@ public class ShoutSettingsPage : SettingsPageBase
         maxDuration.ValueChanged += (_, e) =>
         {
             if (_loading) return;
-            settings.MaxDurationSeconds = (int)(e.NewValue ?? 120);
+            settings.MaxDurationSeconds = (int)(e.NewValue ?? 0);
             settings.Save();
         };
         root.Children.Add(Row("最长显示时间（秒）",
-            "老师选「长时间显示」时的上限，默认 120 秒。", maxDuration));
-
-        var longThreshold = new NumericUpDown
-        {
-            Minimum = 60,
-            Maximum = 3600,
-            Increment = 30,
-            FormatString = "0",
-            Value = settings.LongShoutThresholdSeconds,
-            Width = 150
-        };
-        longThreshold.ValueChanged += (_, e) =>
-        {
-            if (_loading) return;
-            settings.LongShoutThresholdSeconds = (int)(e.NewValue ?? 300);
-            settings.Save();
-        };
-        root.Children.Add(Row("长期保留阈值（秒）",
-            "批改邦给的时长达到这个秒数就当作「长时间保留」：不自动消失、上课也不清除，一直留到关机（默认 300 秒，正好是批改邦页面的时长上限）。",
-            longThreshold));
+            "普通喊话最多显示多久，默认 900 秒（15 分钟）；填 0 = 不限制。老师选了「长时间显示」的那条不受这里限制。",
+            maxDuration));
 
         var clearLongButton = new Button
         {
