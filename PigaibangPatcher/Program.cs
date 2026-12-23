@@ -261,7 +261,11 @@ function __pgbInstallPageHook() {
         var stringLength = BinaryPrimitives.ReadUInt32LittleEndian(archive.AsSpan(12, 4));
         var json = Encoding.UTF8.GetString(archive, 16, (int)stringLength);
         var root = JsonNode.Parse(json) ?? throw new InvalidOperationException("asar 头部解析失败。");
-        return (root, 16 + stringLength);
+
+        // 头部 JSON 后面会补 0 对齐到 4 字节，文件数据从对齐后的位置开始。
+        // 1.3.2 的 JSON 长度是 140222（不是 4 的倍数），这里少算 2 字节会让所有文件读错位、整包写坏。
+        var padded = (int)((stringLength + 3) / 4 * 4);
+        return (root, 16 + padded);
     }
 
     private static long OffsetOf(JsonNode node) => long.Parse(node["offset"]!.GetValue<string>());
@@ -317,6 +321,13 @@ function __pgbInstallPageHook() {
             body.Write(data, 0, data.Length);
             entry.Node["offset"] = newOffset.ToString();
             entry.Node["size"] = data.Length;
+
+            // 1.3.2 的 asar 头部带 integrity（sha256），改过的文件不重算就会和内容对不上。
+            if (entry.Node["integrity"] != null)
+            {
+                entry.Node["integrity"] = "sha256-" +
+                                          Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(data));
+            }
         }
 
         var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
@@ -338,18 +349,56 @@ function __pgbInstallPageHook() {
 
         body.Position = 0;
         body.CopyTo(output);
-        File.WriteAllBytes(path, output.ToArray());
 
-        // 写回后自检
-        var check = File.ReadAllBytes(path);
+        // 先写临时文件并自检，全部通过才替换原 asar（原来直接覆盖，一旦算错就把批改邦写坏）。
+        var temp = path + ".patching.tmp";
+        File.WriteAllBytes(temp, output.ToArray());
+
+        var check = File.ReadAllBytes(temp);
         var (checkRoot, checkBase) = ReadHeader(check);
+        foreach (var entry in entries)
+        {
+            var expected = entry.Path == TargetEntry ? patchedBytes : entry.Bytes(archive, baseOffset);
+            var node2 = FindEntry(checkRoot, entry.Path)
+                        ?? throw new InvalidOperationException("写回校验失败：缺少 " + entry.Path);
+            var size2 = SizeOf(node2);
+            if (size2 != expected.Length ||
+                !SliceEquals(check, checkBase + OffsetOf(node2), expected))
+            {
+                File.Delete(temp);
+                throw new InvalidOperationException("写回校验失败：" + entry.Path +
+                                                    " 与原文件不一致，已放弃写入，批改邦保持原样。");
+            }
+        }
+
         var entry2 = FindEntry(checkRoot, TargetEntry)
                      ?? throw new InvalidOperationException("写回校验失败：找不到入口文件。");
         var text = Encoding.UTF8.GetString(check, (int)(checkBase + OffsetOf(entry2)), (int)SizeOf(entry2));
         if (!text.Contains(Marker, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("写回校验失败：补丁内容未生效。");
+            File.Delete(temp);
+            throw new InvalidOperationException("写回校验失败：补丁内容未生效，已放弃写入。");
         }
+
+        File.Move(temp, path, overwrite: true);
+    }
+
+    private static bool SliceEquals(byte[] source, long offset, byte[] expected)
+    {
+        if (offset < 0 || offset + expected.Length > source.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < expected.Length; i++)
+        {
+            if (source[offset + i] != expected[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private sealed class AsarEntry
